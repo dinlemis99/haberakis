@@ -49,6 +49,20 @@ QUERIES = {
     "bilim": "bilim uzay araştırma",
 }
 
+# Belirli sitelerin haberlerinin akisa mutlaka girmesi icin ek Google Haberler
+# aramalari. Sonuclar kategorinin normal haberleriyle karisik gosterilir.
+MH = "(site:milliyet.com.tr OR site:hurriyet.com.tr)"
+EXTRA_QUERIES = {
+    "gundem": [MH + " gündem OR son dakika", "site:memurlar.net"],
+    "ekonomi": [MH + " ekonomi OR borsa OR dolar"],
+    "spor": [MH + " spor OR futbol"],
+    "teknoloji": [MH + " teknoloji OR yapay zeka"],
+    "saglik": [MH + " sağlık"],
+    "dunya": [MH + " dünya"],
+    "kultur": [MH + " kültür OR sanat OR sinema"],
+    "bilim": [MH + " bilim OR uzay"],
+}
+
 
 def http_get(url, limit=8_000_000, timeout=20, accept="*/*"):
     req = urllib.request.Request(
@@ -92,8 +106,8 @@ def clean_text(raw):
     return re.sub(r"\s+", " ", text).strip()
 
 
-def google_items(cat, window):
-    q = urllib.parse.quote(f"{QUERIES[cat]} when:{window}")
+def google_items(query, window):
+    q = urllib.parse.quote(f"{query} when:{window}")
     url = f"https://news.google.com/rss/search?q={q}&hl=tr&gl=TR&ceid=TR:tr"
     root = parse_xml(http_get(url, accept="application/rss+xml, application/xml, */*"))
     items = []
@@ -143,15 +157,18 @@ def title_key(t):
 def build_pool(cat):
     """Kategorinin son 24 saatlik haber havuzu (az ise 72 saate genisler)."""
     items = []
-    for w in ("24h", "72h"):
-        try:
-            items = google_items(cat, w)
-        except Exception as e:
-            print(f"  google {w}: hata {type(e).__name__}: {str(e)[:70]}")
-            continue
-        print(f"  google {w}: {len(items)} haber")
-        if len(items) >= MIN_ITEMS:
-            break
+    for query in [QUERIES[cat]] + EXTRA_QUERIES.get(cat, []):
+        got = []
+        for w in ("24h", "72h"):
+            try:
+                got = google_items(query, w)
+            except Exception as e:
+                print(f"  google {w} [{query[:40]}]: hata {type(e).__name__}: {str(e)[:70]}")
+                continue
+            print(f"  google {w} [{query[:40]}]: {len(got)} haber")
+            if len(got) >= MIN_ITEMS:
+                break
+        items.extend(got)
     seen, unique = set(), []
     for it in sorted(items, key=lambda i: i["dt"], reverse=True):
         key = title_key(it["title"])

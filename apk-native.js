@@ -10,6 +10,13 @@
     spor: "türkiye spor futbol", teknoloji: "teknoloji yapay zeka", saglik: "sağlık türkiye",
     dunya: "dünya haberleri son dakika", kultur: "kültür sanat sinema", bilim: "bilim uzay araştırma"
   };
+  // Belirli sitelerin haberleri akışa mutlaka girsin diye ek aramalar (normal haberlerle karışık gösterilir).
+  var MH = "(site:milliyet.com.tr OR site:hurriyet.com.tr)";
+  var EXTRA_QUERIES = {
+    gundem: [MH + " gündem OR son dakika", "site:memurlar.net"], ekonomi: [MH + " ekonomi OR borsa OR dolar"],
+    spor: [MH + " spor OR futbol"], teknoloji: [MH + " teknoloji OR yapay zeka"], saglik: [MH + " sağlık"],
+    dunya: [MH + " dünya"], kultur: [MH + " kültür OR sanat OR sinema"], bilim: [MH + " bilim OR uzay"]
+  };
   var CATS = Object.keys(QUERIES);
   var UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36";
   var POOL_TTL = 10 * 60 * 1000, MAX_ITEMS = 30, MIN_ITEMS = 6, PER_CAT_ALL = 14, CONC = 4;
@@ -75,14 +82,19 @@
   async function getPool(cat) {
     var c = poolMem[cat];
     if (c && Date.now() - c.at < POOL_TTL) return c.items;
-    var items = [], ws = ["24h", "72h"];
-    for (var i = 0; i < ws.length; i++) {
-      try {
-        var url = "https://news.google.com/rss/search?q=" + encodeURIComponent(QUERIES[cat] + " when:" + ws[i]) + "&hl=tr&gl=TR&ceid=TR:tr";
-        items = parseRSS(await http(url));
-      } catch (e) { continue; }
-      if (items.length >= MIN_ITEMS) break;
-    }
+    var ws = ["24h", "72h"], queries = [QUERIES[cat]].concat(EXTRA_QUERIES[cat] || []);
+    var lists = await Promise.all(queries.map(async function (q) {
+      var got = [];
+      for (var i = 0; i < ws.length; i++) {
+        try {
+          var url = "https://news.google.com/rss/search?q=" + encodeURIComponent(q + " when:" + ws[i]) + "&hl=tr&gl=TR&ceid=TR:tr";
+          got = parseRSS(await http(url));
+        } catch (e) { continue; }
+        if (got.length >= MIN_ITEMS) break;
+      }
+      return got;
+    }));
+    var items = [].concat.apply([], lists);
     var seen = {}, uniq = [];
     items.sort(function (a, b) { return b.dt - a.dt; }).forEach(function (x) {
       var k = titleKey(x.title); if (seen[k]) return; seen[k] = 1; x.cat = cat; uniq.push(x);
